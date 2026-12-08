@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 import httpx
 
@@ -42,12 +43,54 @@ def build_chain_providers(settings: Settings, client: httpx.Client) -> list:
     return ordered
 
 
+def _ensure_local_model(settings: Settings) -> Path | None:
+    """Return the trained model path, training it from data/training/*.jsonl on first use if needed."""
+    path = Path(settings.local_model_path)
+    if path.exists():
+        return path
+    data = sorted(Path(settings.training_data_dir).glob("*.jsonl"))
+    if not data:
+        return None
+    from .local_model import RecipeRetrievalModel, load_recipes
+
+    recipes = load_recipes(data)
+    if not recipes:
+        return None
+    RecipeRetrievalModel().fit(recipes).save(path)
+    log.info("trained local model on %d dishes -> %s", len(recipes), path)
+    return path
+
+
+def build_decomposer(settings: Settings):
+    """auto: Claude if ANTHROPIC_API_KEY is set, else the local model (trained on first use), else none."""
+    provider = settings.llm_provider
+    if provider == "auto":
+        provider = "anthropic" if settings.anthropic_key_set else "local"
+    if provider in ("anthropic", "bedrock"):
+        log.info("decomposer: Claude via %s", provider)
+        return ClaudeDecomposer(settings.llm_model, provider, settings.aws_region)
+    if provider == "local":
+        path = _ensure_local_model(settings)
+        if path is None:
+            if settings.llm_provider == "local":
+                raise RuntimeError(
+                    f"LLM_PROVIDER=local but there is no model at {settings.local_model_path} "
+                    f"and no training data in {settings.training_data_dir}"
+                )
+            log.info("decomposer: none (no local model or training data)")
+            return None
+        from .local_model import LocalModelDecomposer
+
+        log.info("decomposer: local model %s", path)
+        return LocalModelDecomposer(path)
+    log.info("decomposer: none")
+    return None
+
+
 def build_resolver(settings: Settings | None = None) -> Resolver:
     settings = settings or Settings.from_env()
     client = httpx.Client(timeout=settings.http_timeout)
-    decomposer = None
-    if settings.llm_provider in ("anthropic", "bedrock"):
-        decomposer = ClaudeDecomposer(settings.llm_model, settings.llm_provider, settings.aws_region)
+    decomposer = build_decomposer(settings)
     return Resolver(
         usda=USDAProvider(settings.usda_api_key, client),
         chain_providers=build_chain_providers(settings, client),

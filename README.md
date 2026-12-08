@@ -14,7 +14,7 @@ flowchart TD
     T2 -- match --> R
     T2 -- no / error --> T3{3. USDA generic dish<br/>strong match + standard portion}
     T3 -- match --> R
-    T3 -- no --> T4[4. LLM decomposition<br/>dish/photo → ingredients + grams]
+    T3 -- no --> T4[4. Decomposition<br/>own local model or Claude<br/>dish/photo → ingredients + grams]
     T4 --> U[USDA per-ingredient lookup + sum] --> R
 ```
 
@@ -23,10 +23,10 @@ flowchart TD
 | `chain_local` | Your own DB of chain-published nutrition (FDA requires it from chains with 20+ locations) | 0.9 (lower if data is >2 yrs old) | ±20% |
 | `chain_api` | FatSecret, Nutritionix, Spoonacular, Edamam | 0.85 | ±20% |
 | `generic` | USDA FoodData Central (FNDDS dishes) with a standard portion | 0.5–0.6 | ±25% |
-| `decomposed` | Claude breaks the dish into ingredients and grams; nutrients come from USDA per ingredient | 0.35–0.45 × matched share | ±20–50% by portion uncertainty |
+| `decomposed` | Your own local model (default, no API key) or Claude breaks the dish into ingredients and grams; nutrients come from USDA per ingredient | 0.35–0.45 × match quality × matched share | ±20–50% by portion uncertainty |
 
 Design rules:
-- **The LLM never outputs nutrient numbers.** It only identifies ingredients and grams; every number traces to a database row.
+- **No model outputs nutrient numbers.** The local model and Claude only produce ingredients and grams; every number traces to a USDA row.
 - **A chain match requires the chain.** "chicken burrito bowl" alone is a generic dish, not a guess at some chain's item.
 - **Provider terms are respected.** Only USDA (public domain) is cached. Edamam results are never stored. Required attribution text is returned in `sources[].attribution`.
 
@@ -80,9 +80,44 @@ Docker: `docker build -t food-nutrition-resolver . && docker run --env-file .env
 | [Nutritionix](https://www.nutritionix.com/api) | Strongest US restaurant set (~203K items, 860 restaurants per their database page) | Paid ($499+/mo, billed annually); trial via sales | Natural-language parsing is not on the lowest plan; bulk CSV licensing available |
 | [Spoonacular](https://spoonacular.com/food-api/docs#Search-Menu-Items) | 115K+ menu items, 800+ chains | Free plan w/ backlink; paid from $29/mo | Points-based quota |
 | [Edamam](https://developer.edamam.com/food-database-api) | 130K restaurant items | $14/mo | No storing results; attribution required; parser gives 5 nutrients |
-| Claude (Anthropic API or Amazon Bedrock) | Dish/photo → ingredients | Pay per token | `LLM_PROVIDER=anthropic` or `bedrock` |
+| Own local model (built in) | Dish text → ingredients | Free, runs on CPU | Default when no `ANTHROPIC_API_KEY`; see below |
+| Claude (Anthropic API or Amazon Bedrock) | Dish/photo → ingredients; handles any dish and photos | Pay per token | `LLM_PROVIDER=anthropic` or `bedrock` |
 
 Prices are as checked in Dec 2026; confirm with each vendor.
+
+## Your own dish model (no API key)
+
+`nutrition_resolver/local_model.py` is a small model you own. It trains in seconds on a laptop CPU and replaces Claude for text queries.
+
+**How it works:** a recipe-retrieval model. Each known dish (name and aliases) is embedded with TF-IDF over words and character n-grams, which tolerates typos ("chiken tikka"). A query is matched to the most similar dish, and that dish's ingredient recipe (names and grams per serving) goes to USDA for nutrients. The score is cosine similarity × the share of the query's words the dish covers, so "veggie burger" does not confidently match "hamburger". Below 0.35 the model declines and says so.
+
+**Training data** is JSONL in `data/training/`, one dish per line:
+
+```json
+{"dish": "Chicken burrito bowl", "aliases": ["burrito bowl"], "serving": "1 bowl (~550 g)",
+ "ingredients": [{"name": "white rice", "grams": 150, "usda_query": "rice, white, long-grain, cooked"}],
+ "source": "poc_seed"}
+```
+
+- `seed_recipes.jsonl`: 40 common takeout dishes (pizza, burgers, bowls, Indian, Thai, sushi, subs, breakfast). Hand-written for the POC with typical US restaurant gram weights. Not measured; replace or extend.
+- `fndds_recipes.jsonl`: generated from USDA FNDDS, the public-domain ingredient recipes behind USDA's ~5,000+ survey dishes. This is the real training set:
+
+```bash
+# Download "Survey (FNDDS)" CSV from https://fdc.nal.usda.gov/download-datasets and unzip it
+python scripts/build_training_data.py --fdc-dir ~/Downloads/FoodData_Central_survey_food_csv_<date>
+python scripts/train_decomposer.py          # trains on every data/training/*.jsonl, prints evaluation
+```
+
+The service trains the model automatically on first start if `models/decomposer.joblib` is missing. Retrain after adding data.
+
+**Evaluation** (`train_decomposer.py` prints it): alias recall (does each alias find its dish), and on a 10% hold-out, how much of the true recipe weight the nearest known recipe shares, plus portion-weight error. On the 40-dish seed: alias recall 1.0; the hold-out numbers are not meaningful until FNDDS is added, since 4 held-out dishes have few neighbors.
+
+**Limits:** text only (photos still need Claude), and it can only reuse recipes it has seen. Unknown dishes are declined rather than guessed.
+
+**Next steps for the model:**
+1. Add FNDDS (above) and user corrections (`source: "user_correction"`) to the training data.
+2. Fine-tune a small open LLM (e.g., a 3–8B Llama or Qwen with LoRA on SageMaker or a rented GPU) on the same JSONL, so it can compose new recipes instead of only reusing known ones. Plug it in behind the same `Decomposer` interface and compare with `scripts/bakeoff.py`.
+3. Photo model later: food identification (e.g., trained on Food-101) is easy; portion estimation needs your own photos with corrected weights.
 
 ## Building your own chain database
 
@@ -121,9 +156,11 @@ nutrition_resolver/
   api.py           FastAPI app (/health, /v1/resolve)
   resolver.py      the 4-tier cascade, confidence and ranges
   decomposer.py    Claude tool-call decomposition (text or photo), output sanity clamps
+  local_model.py   own dish model: TF-IDF recipe retrieval, trains on CPU
   matching.py      chain/item fuzzy matching
   providers/       usda, fatsecret, nutritionix, spoonacular, edamam, local_db (SQLite)
-scripts/           load_chain_csv, bakeoff, check_nutritionix_brands
+scripts/           load_chain_csv, bakeoff, check_nutritionix_brands, build_training_data, train_decomposer
+data/training/     model training data (JSONL)
 tests/             offline tests with mocked provider responses (synthetic numbers)
 ```
 
@@ -139,6 +176,7 @@ tests/             offline tests with mocked provider responses (synthetic numbe
 - Provider adapters are built from the public docs and tested against mocked responses; verify each against a live key (FatSecret method versions in particular).
 - Matching is fuzzy text matching; it will miss unusual item names. pgvector embeddings are the next step.
 - LLM portion estimates from photos have roughly 35% mean error in published studies; treat `decomposed` results as estimates, which the range and confidence fields reflect.
+- The local model's starter recipes are hand-written estimates; its accuracy depends on adding FNDDS and real correction data.
 - Not medical or dietary advice.
 
 MIT License.

@@ -77,3 +77,23 @@ def test_menustat_loader_keeps_latest_year(tmp_path):
     db.upsert_items(rows)
     db.upsert_items(rows)  # idempotent
     assert db.count() == 1
+
+
+def test_fndds_builder_scales_recipe_to_portion(tmp_path):
+    (tmp_path / "food.csv").write_text('fdc_id,data_type,description\n"10","survey_fndds_food","Test stew"\n')
+    (tmp_path / "input_food.csv").write_text(
+        "id,fdc_id,fdc_id_of_input_food,seq_num,amount,sr_code,sr_description,unit,gram_weight\n"
+        '1,10,,1,1,1,"Beef, cooked",,300\n'
+        '2,10,,2,1,2,"Potatoes, boiled",,700\n'
+    )
+    (tmp_path / "food_portion.csv").write_text(
+        "id,fdc_id,seq_num,amount,measure_unit_id,portion_description,modifier,gram_weight\n"
+        "1,10,1,1,9999,1 cup,,250\n"
+        "2,10,2,1,9999,Quantity not specified,,500\n"
+    )
+    rows = _load_script("build_training_data").build(tmp_path, min_ingredients=2)
+    assert len(rows) == 1
+    r = rows[0]
+    assert r["dish"] == "Test stew" and r["source"] == "fndds"
+    assert [i["grams"] for i in r["ingredients"]] == [150.0, 350.0]  # 1000 g recipe -> 500 g portion
+    assert "Quantity not specified" in r["serving"]

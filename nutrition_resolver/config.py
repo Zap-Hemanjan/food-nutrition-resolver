@@ -27,8 +27,11 @@ class Settings:
         default_factory=lambda: ["fatsecret", "nutritionix", "spoonacular", "edamam"]
     )
     local_db_path: str = "data/chain_items.db"
-    llm_provider: str = "anthropic"  # anthropic | bedrock | none
+    llm_provider: str = "auto"  # auto | anthropic | bedrock | local | none
     llm_model: str = "claude-sonnet-5-5"
+    local_model_path: str = "models/decomposer.joblib"
+    training_data_dir: str = "data/training"
+    anthropic_key_set: bool = False
     aws_region: str = "us-east-1"
     http_timeout: float = 10.0
 
@@ -36,9 +39,7 @@ class Settings:
     def from_env(cls) -> Settings:
         load_dotenv()
         order = _env("CHAIN_PROVIDER_ORDER")
-        llm_provider = (_env("LLM_PROVIDER", "anthropic") or "anthropic").lower()
-        if llm_provider == "anthropic" and not _env("ANTHROPIC_API_KEY"):
-            llm_provider = "none"
+        llm_provider = (_env("LLM_PROVIDER", "auto") or "auto").lower()
         return cls(
             usda_api_key=_env("USDA_API_KEY", "DEMO_KEY") or "DEMO_KEY",
             fatsecret_client_id=_env("FATSECRET_CLIENT_ID"),
@@ -56,6 +57,9 @@ class Settings:
             local_db_path=_env("LOCAL_DB_PATH", "data/chain_items.db") or "data/chain_items.db",
             llm_provider=llm_provider,
             llm_model=_env("LLM_MODEL", "claude-sonnet-5-5") or "claude-sonnet-5-5",
+            local_model_path=_env("LOCAL_MODEL_PATH", "models/decomposer.joblib") or "models/decomposer.joblib",
+            training_data_dir=_env("TRAINING_DATA_DIR", "data/training") or "data/training",
+            anthropic_key_set=bool(_env("ANTHROPIC_API_KEY")),
             aws_region=_env("AWS_REGION", "us-east-1") or "us-east-1",
             http_timeout=float(_env("HTTP_TIMEOUT", "10") or 10),
         )

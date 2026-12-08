@@ -169,12 +169,12 @@ class Resolver:
             warnings=warnings,
         )
 
-    def _decompose(self, req: ResolveRequest, warnings: list[str]) -> NutritionResult:
+    def _decompose(self, req: ResolveRequest, outer_warnings: list[str]) -> NutritionResult:
         assert self.decomposer and self.usda
         decomp = self.decomposer.decompose(req.query, req.restaurant, req.image_base64, req.image_media_type)
         decomp, clamp_warnings = sanitize(decomp)
-        warnings.extend(clamp_warnings)
-        warnings.extend(f"assumption: {a}" for a in decomp.assumptions)
+        # Notes stay local until the decomposition succeeds, so a failed attempt leaves no stray notes.
+        warnings = [*outer_warnings, *clamp_warnings, *(f"assumption: {a}" for a in decomp.assumptions)]
 
         total = Nutrients()
         components: list[Component] = []
@@ -197,6 +197,8 @@ class Resolver:
 
         coverage = matched_grams / all_grams
         base = 0.35 if req.image_base64 else 0.45
+        if decomp.match_score is not None:  # local model: scale by how close the reused recipe is
+            base *= min(1.0, decomp.match_score + 0.2)
         spread = UNCERTAINTY_SPREAD[decomp.portion_uncertainty]
         nutrients = total.scaled(req.quantity)
         sources = [c.source for c in components if c.source]

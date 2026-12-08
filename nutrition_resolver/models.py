@@ -100,6 +100,8 @@ class Decomposition(BaseModel):
     portion_uncertainty: str = Field(pattern="^(low|medium|high)$")
     ingredients: list[Ingredient]
     assumptions: list[str] = Field(default_factory=list)
+    # Set by the local model: similarity (0-1) of the query to the recipe it reused.
+    match_score: float | None = Field(default=None, ge=0, le=1)
 
 
 class Component(BaseModel):
