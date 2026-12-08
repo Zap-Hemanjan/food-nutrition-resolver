@@ -20,6 +20,19 @@ jobs:
       - run: ruff check .
       - run: pytest -q
 
+  finetune-smoke:
+    # Trains a tiny offline model for a few steps on CPU: proves prepare -> LoRA -> load -> generate.
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e ".[dev]" -r training/requirements.txt
+      - run: pytest -q tests/test_finetune_smoke.py
+
   docker:
     runs-on: ubuntu-latest
     needs: test

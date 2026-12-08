@@ -11,3 +11,4 @@ bakeoff_results.csv
 data/gold_set.csv
 models/
 data/training/fndds_recipes.jsonl
+data/sft/

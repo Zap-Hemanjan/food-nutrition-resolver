@@ -61,14 +61,52 @@ def _ensure_local_model(settings: Settings) -> Path | None:
     return path
 
 
+def build_finetuned(settings: Settings):
+    from .finetuned import FinetunedDecomposer, OpenAICompatibleBackend, TransformersBackend
+
+    if settings.finetuned_backend == "openai":
+        if not settings.finetuned_base_url:
+            raise RuntimeError("FINETUNED_BACKEND=openai needs FINETUNED_BASE_URL (e.g. http://localhost:8001/v1)")
+        backend = OpenAICompatibleBackend(
+            settings.finetuned_base_url, settings.finetuned_model or "dish", settings.finetuned_api_key
+        )
+    elif settings.finetuned_backend == "transformers":
+        if not settings.finetuned_model:
+            raise RuntimeError("FINETUNED_BACKEND=transformers needs FINETUNED_MODEL (the trained model directory)")
+        backend = TransformersBackend(settings.finetuned_model)
+    else:
+        raise RuntimeError(f"unknown FINETUNED_BACKEND {settings.finetuned_backend!r}")
+    return FinetunedDecomposer(backend)
+
+
 def build_decomposer(settings: Settings):
-    """auto: Claude if ANTHROPIC_API_KEY is set, else the local model (trained on first use), else none."""
+    """auto: Claude if ANTHROPIC_API_KEY is set; else the fine-tuned model (behind retrieval) if configured;
+    else the local retrieval model (trained on first use); else none."""
     provider = settings.llm_provider
     if provider == "auto":
-        provider = "anthropic" if settings.anthropic_key_set else "local"
+        if settings.anthropic_key_set:
+            provider = "anthropic"
+        elif settings.finetuned_model or settings.finetuned_base_url:
+            provider = "finetuned"
+        else:
+            provider = "local"
     if provider in ("anthropic", "bedrock"):
         log.info("decomposer: Claude via %s", provider)
         return ClaudeDecomposer(settings.llm_model, provider, settings.aws_region)
+    if provider == "finetuned":
+        from .finetuned import CascadeDecomposer
+        from .local_model import LocalModelDecomposer
+
+        finetuned = build_finetuned(settings)
+        path = _ensure_local_model(settings)
+        if path is None:
+            log.info("decomposer: fine-tuned model only")
+            return finetuned
+        # Known dishes: reuse their exact recipe. New dishes: generate with the fine-tuned model.
+        log.info("decomposer: retrieval (>= %.2f) then fine-tuned model", settings.retrieval_first_min_similarity)
+        return CascadeDecomposer(
+            [LocalModelDecomposer(path, min_similarity=settings.retrieval_first_min_similarity), finetuned]
+        )
     if provider == "local":
         path = _ensure_local_model(settings)
         if path is None:

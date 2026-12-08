@@ -1,0 +1,5 @@
+# Fine-tuning dependencies (GPU box or SageMaker training job). Not needed to run the service.
+torch>=2.2
+transformers>=4.44
+peft>=0.12
+accelerate>=0.33
