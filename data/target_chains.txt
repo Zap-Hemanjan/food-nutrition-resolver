@@ -1,0 +1,54 @@
+# Chains to check coverage for (one per line). Start with the chains your users eat at most.
+McDonald's
+Starbucks
+Chick-fil-A
+Taco Bell
+Wendy's
+Dunkin'
+Burger King
+Subway
+Domino's
+Chipotle Mexican Grill
+Sonic Drive-In
+Panera Bread
+Pizza Hut
+KFC
+Popeyes
+Dairy Queen
+Arby's
+Panda Express
+Jack in the Box
+Little Caesars
+Whataburger
+Raising Cane's
+Papa John's
+Jersey Mike's Subs
+Wingstop
+Five Guys
+Culver's
+Zaxby's
+Bojangles
+Firehouse Subs
+CAVA
+Sweetgreen
+Shake Shack
+Jimmy John's
+Qdoba
+Moe's Southwest Grill
+Noodles & Company
+El Pollo Loco
+Del Taco
+Carl's Jr.
+Tropical Smoothie Cafe
+Smoothie King
+Krispy Kreme
+Applebee's
+Chili's
+Olive Garden
+Texas Roadhouse
+Buffalo Wild Wings
+IHOP
+Denny's
+Cracker Barrel
+Outback Steakhouse
+Red Robin

@@ -1,0 +1,61 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+
+from dotenv import load_dotenv
+
+
+def _env(name: str, default: str | None = None) -> str | None:
+    value = os.getenv(name)
+    return value if value not in (None, "") else default
+
+
+@dataclass
+class Settings:
+    usda_api_key: str = "DEMO_KEY"
+    fatsecret_client_id: str | None = None
+    fatsecret_client_secret: str | None = None
+    fatsecret_scope: str = "basic"
+    nutritionix_app_id: str | None = None
+    nutritionix_app_key: str | None = None
+    spoonacular_api_key: str | None = None
+    edamam_app_id: str | None = None
+    edamam_app_key: str | None = None
+    edamam_account_user: str | None = None
+    chain_provider_order: list[str] = field(
+        default_factory=lambda: ["fatsecret", "nutritionix", "spoonacular", "edamam"]
+    )
+    local_db_path: str = "data/chain_items.db"
+    llm_provider: str = "anthropic"  # anthropic | bedrock | none
+    llm_model: str = "claude-sonnet-5-5"
+    aws_region: str = "us-east-1"
+    http_timeout: float = 10.0
+
+    @classmethod
+    def from_env(cls) -> Settings:
+        load_dotenv()
+        order = _env("CHAIN_PROVIDER_ORDER")
+        llm_provider = (_env("LLM_PROVIDER", "anthropic") or "anthropic").lower()
+        if llm_provider == "anthropic" and not _env("ANTHROPIC_API_KEY"):
+            llm_provider = "none"
+        return cls(
+            usda_api_key=_env("USDA_API_KEY", "DEMO_KEY") or "DEMO_KEY",
+            fatsecret_client_id=_env("FATSECRET_CLIENT_ID"),
+            fatsecret_client_secret=_env("FATSECRET_CLIENT_SECRET"),
+            fatsecret_scope=_env("FATSECRET_SCOPE", "basic") or "basic",
+            nutritionix_app_id=_env("NUTRITIONIX_APP_ID"),
+            nutritionix_app_key=_env("NUTRITIONIX_APP_KEY"),
+            spoonacular_api_key=_env("SPOONACULAR_API_KEY"),
+            edamam_app_id=_env("EDAMAM_APP_ID"),
+            edamam_app_key=_env("EDAMAM_APP_KEY"),
+            edamam_account_user=_env("EDAMAM_ACCOUNT_USER"),
+            chain_provider_order=[p.strip().lower() for p in order.split(",") if p.strip()]
+            if order
+            else cls().chain_provider_order,
+            local_db_path=_env("LOCAL_DB_PATH", "data/chain_items.db") or "data/chain_items.db",
+            llm_provider=llm_provider,
+            llm_model=_env("LLM_MODEL", "claude-sonnet-5-5") or "claude-sonnet-5-5",
+            aws_region=_env("AWS_REGION", "us-east-1") or "us-east-1",
+            http_timeout=float(_env("HTTP_TIMEOUT", "10") or 10),
+        )

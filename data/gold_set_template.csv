@@ -1,0 +1,6 @@
+query,restaurant,expected_calories,expected_protein_g,expected_total_fat_g,expected_total_carbs_g,source_url
+chicken burrito bowl,Chipotle,,,,,
+big mac,McDonald's,,,,,
+pepperoni pizza slice,,,,,,
+cheeseburger,,,,,,
+chicken tikka masala with rice,,,,,,
