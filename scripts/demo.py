@@ -77,7 +77,9 @@ def run(queries, settings: Settings) -> list[dict]:
 def fmt(v, digits=0):
     if v is None or v == "":
         return "-"
-    return f"{v:.{digits}f}" if isinstance(v, float) else str(v)
+    if isinstance(v, float):
+        return f"{v:.2f}" if v < 1 and v != 0 else f"{v:.{digits}f}"
+    return str(v)
 
 
 def main() -> int:
@@ -107,6 +109,7 @@ def main() -> int:
         ("query", 40),
         ("tier", 12),
         ("matched", 34),
+        ("serving", 22),
         ("kcal", 6),
         ("protein_g", 9),
         ("fat_g", 6),

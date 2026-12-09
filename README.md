@@ -4,6 +4,44 @@ POC: give it a food you bought outside ("Chipotle chicken burrito bowl", "pepper
 
 No single public API covers every restaurant meal. This service puts the best sources in one cascade and falls back to an LLM ingredient breakdown when nothing matches.
 
+## Demo
+
+Runs offline out of the box: every USDA answer the demo needs is saved in `data/usda_cache.json` (USDA data is public domain), so no key and no network are needed.
+
+```bash
+pip install -e .
+USDA_OFFLINE=1 python scripts/demo.py            # 10 everyday orders, results table
+USDA_OFFLINE=1 python scripts/demo.py --details  # + ingredient breakdowns and warnings
+python scripts/demo.py "2 slices of pepperoni pizza" "beef pho"   # your own orders (needs USDA_API_KEY for new foods)
+```
+
+| Order | How it was answered | kcal | Range |
+|---|---|---|---|
+| double stack burger @ Testburger Co *(fictional demo chain)* | own chain database | 600 | 480–720 |
+| pepperoni pizza | USDA restaurant pizza, standard portion | 699 | 525–874 |
+| 2 slices of cheese pizza | USDA restaurant pizza, 2 large slices | 458 | 343–572 |
+| cheeseburger | USDA | 488 | 366–610 |
+| chicken burrito bowl | own dish model + USDA per ingredient (USDA's own entry lacked the rice, so it was replaced, with a note) | 722 | 469–975 |
+| chicken shawarma bowl from a local place | own dish model + USDA per ingredient | 908 | 590–1,225 |
+| chiken tikka masala *(typo)* | own dish model + USDA per ingredient | 796 | 517–1,074 |
+| beef pho | own dish model + USDA per ingredient | 456 | 296–616 |
+| pad thai | USDA, with a note that a restaurant plate is ~2.5× USDA's portion | 308 | 231–762 |
+| lamb vindaloo | weak USDA match ("Stew, lamb"), flagged for checking | 298 | 224–373 |
+
+**Checks that run on every generic answer** (free: they use the own dish model and saved USDA data):
+- *Make-up check:* if USDA's entry differs from a typical recipe by more than 10 g carbs, protein or fat per 100 g, and the dish model knows the dish well, the recipe is used and the reason is shown.
+- *Portion check:* if a typical restaurant serving is 1.5× or more USDA's standard portion, the range is widened and a note says so.
+- Quantities in the text ("2 slices of…", "two burritos", "2 big macs") are applied; "3 tacos" and "10 wings" are left as one serving.
+
+### Using your USDA key wisely
+
+The resolver is built to make as few USDA calls as possible:
+- Every answer is saved to `data/usda_cache.json` and reused forever; misses and rejected queries are saved too.
+- Word order and punctuation don't matter ("cheese pizza" = "Pizza, cheese"), and dish and ingredient lookups of the same text share one call.
+- `USDA_MAX_CALLS` (default 300) caps live calls per run; calls stop when USDA reports `USDA_QUOTA_RESERVE` (default 25) or fewer left this hour, and after any rate-limit reply.
+- `python scripts/warm_usda_cache.py --dry-run` shows what is missing; without `--dry-run` it fetches only that. The whole demo plus the dish model's 40 recipes took about 120 calls, once.
+- The key is sent in a header, never in a URL, and error messages never include URLs, so it can't leak into logs or API responses. Keep it in `.env` (git-ignored) or a GitHub Actions secret named `USDA_API_KEY`; never commit it, since keys found in public repos are deactivated.
+
 ## How it resolves a query
 
 ```mermaid

@@ -56,6 +56,19 @@ USDA_FIXTURES = {
             [{"disseminationText": "1 slice", "gramWeight": 100}],
         )
     ],
+    # Portion words are stripped before the generic search: "pizza slice cheese" is sent as "pizza cheese".
+    "pizza cheese": [
+        usda_food(
+            1,
+            "Pizza, cheese, regular crust",
+            "Survey (FNDDS)",
+            200,
+            10,
+            8,
+            25,
+            [{"disseminationText": "1 slice", "gramWeight": 100}],
+        )
+    ],
     "rice, white, cooked": [usda_food(2, "Rice, white, cooked", "SR Legacy", 130, 2.7, 0.3, 28)],
     "chicken breast, grilled": [usda_food(3, "Chicken breast, grilled", "Foundation", 160, 31, 3.5, 0)],
     "unobtainium sauce": [],

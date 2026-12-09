@@ -16,6 +16,8 @@ class Settings:
     usda_api_key: str = "DEMO_KEY"
     usda_cache_path: str | None = "data/usda_cache.json"
     usda_offline: bool = False
+    usda_max_calls: int = 300
+    usda_quota_reserve: int = 25
     fatsecret_client_id: str | None = None
     fatsecret_client_secret: str | None = None
     fatsecret_scope: str = "basic"
@@ -46,6 +48,8 @@ class Settings:
             usda_api_key=_env("USDA_API_KEY", "DEMO_KEY") or "DEMO_KEY",
             usda_cache_path=_env("USDA_CACHE_PATH", "data/usda_cache.json"),
             usda_offline=(_env("USDA_OFFLINE", "0") or "0").lower() in ("1", "true", "yes"),
+            usda_max_calls=int(_env("USDA_MAX_CALLS", "300") or 300),
+            usda_quota_reserve=int(_env("USDA_QUOTA_RESERVE", "25") or 25),
             fatsecret_client_id=_env("FATSECRET_CLIENT_ID"),
             fatsecret_client_secret=_env("FATSECRET_CLIENT_SECRET"),
             fatsecret_scope=_env("FATSECRET_SCOPE", "basic") or "basic",
