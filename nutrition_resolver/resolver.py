@@ -55,6 +55,8 @@ _QTY_RE = re.compile(
 
 _MULTI_COUNT = re.compile(r"\b(tacos?|wings?|tenders?|strips?|nuggets?|pancakes?|pieces?|pcs?|rolls? of)\b", re.I)
 _LEADING_NUMBER = re.compile(r"^\s*(?P<n>\d+|two|three|four|five|six)\s+(?P<rest>\S.*)$", re.IGNORECASE)
+# "6 inch sub", "12 oz latte", "1/4 lb burger": a size, not a count
+_SIZE_AFTER_NUMBER = re.compile(r"^(inch(es)?|in\b|\"|oz|ounces?|lb|lbs|pounds?|g\b|grams?|ml|cm|pc\b|piece\b)", re.I)
 
 
 def quantity_from_text(query: str) -> tuple[float | None, str]:
@@ -63,7 +65,7 @@ def quantity_from_text(query: str) -> tuple[float | None, str]:
     m = _QTY_RE.match(query)
     if not m:
         lead = _LEADING_NUMBER.match(query)
-        if not lead or _MULTI_COUNT.search(lead.group("rest")):
+        if not lead or _MULTI_COUNT.search(lead.group("rest")) or _SIZE_AFTER_NUMBER.match(lead.group("rest")):
             return None, query
         raw = lead.group("n").lower()
         n = float(raw) if raw.isdigit() else float(_NUMBER_WORDS[raw])

@@ -125,6 +125,16 @@ def build_decomposer(settings: Settings):
     return None
 
 
+def build_local_db(settings: Settings) -> LocalChainDB:
+    """Open the chain database; on first use, load every CSV in CHAIN_DATA_DIR (default data/chains)."""
+    db = LocalChainDB(settings.local_db_path)
+    if db.count() == 0:
+        for path in sorted(Path(settings.chain_data_dir).glob("*.csv")):
+            n = db.load_csv(path)
+            log.info("loaded %d chain items from %s", n, path)
+    return db
+
+
 def build_resolver(settings: Settings | None = None) -> Resolver:
     settings = settings or Settings.from_env()
     client = httpx.Client(timeout=settings.http_timeout)
@@ -139,6 +149,6 @@ def build_resolver(settings: Settings | None = None) -> Resolver:
             quota_reserve=settings.usda_quota_reserve,
         ),
         chain_providers=build_chain_providers(settings, client),
-        local_db=LocalChainDB(settings.local_db_path),
+        local_db=build_local_db(settings),
         decomposer=decomposer,
     )

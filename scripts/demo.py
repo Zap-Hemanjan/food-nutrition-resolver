@@ -92,12 +92,10 @@ def main() -> int:
     settings = Settings.from_env()
     tmp = Path(tempfile.mkdtemp())
     settings.local_db_path = str(tmp / "demo_chain.db")
-    from nutrition_resolver.providers.local_db import LocalChainDB
+    from nutrition_resolver.factory import build_local_db
 
-    sys.path.insert(0, str(ROOT / "scripts"))
-    from load_chain_csv import read_template
-
-    LocalChainDB(settings.local_db_path).upsert_items(read_template(ROOT / "data" / "demo_chain_items.csv"))
+    # fresh database: real chain data from data/chains/ plus the fictional demo chain
+    build_local_db(settings).load_csv(ROOT / "data" / "demo_chain_items.csv")
 
     queries = [(q, None) for q in args.queries] if args.queries else DEFAULT_QUERIES
     rows = run(queries, settings)
