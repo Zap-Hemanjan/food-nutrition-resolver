@@ -92,7 +92,9 @@ def build_resolver(settings: Settings | None = None) -> Resolver:
     client = httpx.Client(timeout=settings.http_timeout)
     decomposer = build_decomposer(settings)
     return Resolver(
-        usda=USDAProvider(settings.usda_api_key, client),
+        usda=USDAProvider(
+            settings.usda_api_key, client, disk_cache=settings.usda_cache_path, offline=settings.usda_offline
+        ),
         chain_providers=build_chain_providers(settings, client),
         local_db=LocalChainDB(settings.local_db_path),
         decomposer=decomposer,

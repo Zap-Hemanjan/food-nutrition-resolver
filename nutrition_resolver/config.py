@@ -14,6 +14,8 @@ def _env(name: str, default: str | None = None) -> str | None:
 @dataclass
 class Settings:
     usda_api_key: str = "DEMO_KEY"
+    usda_cache_path: str | None = "data/usda_cache.json"
+    usda_offline: bool = False
     fatsecret_client_id: str | None = None
     fatsecret_client_secret: str | None = None
     fatsecret_scope: str = "basic"
@@ -42,6 +44,8 @@ class Settings:
         llm_provider = (_env("LLM_PROVIDER", "auto") or "auto").lower()
         return cls(
             usda_api_key=_env("USDA_API_KEY", "DEMO_KEY") or "DEMO_KEY",
+            usda_cache_path=_env("USDA_CACHE_PATH", "data/usda_cache.json"),
+            usda_offline=(_env("USDA_OFFLINE", "0") or "0").lower() in ("1", "true", "yes"),
             fatsecret_client_id=_env("FATSECRET_CLIENT_ID"),
             fatsecret_client_secret=_env("FATSECRET_CLIENT_SECRET"),
             fatsecret_scope=_env("FATSECRET_SCOPE", "basic") or "basic",

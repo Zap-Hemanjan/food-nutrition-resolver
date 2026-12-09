@@ -6,14 +6,17 @@ Values in search results for Foundation, SR Legacy and Survey (FNDDS) foods are 
 
 from __future__ import annotations
 
+import json
+import threading
 from collections import OrderedDict
+from pathlib import Path
 
 import httpx
 from rapidfuzz import fuzz
 
 from ..matching import normalize
 from ..models import GenericFood, Nutrients, Portion, Source
-from .base import now_iso, request_json, to_float
+from .base import ProviderError, now_iso, request_json, to_float
 
 BASE_URL = "https://api.nal.usda.gov/fdc/v1"
 
@@ -97,17 +100,51 @@ def choose_portion(query: str, portions: list[Portion]) -> Portion | None:
 class USDAProvider:
     name = "usda_fdc"
 
-    def __init__(self, api_key: str = "DEMO_KEY", client: httpx.Client | None = None, cache_size: int = 2048):
+    def __init__(
+        self,
+        api_key: str = "DEMO_KEY",
+        client: httpx.Client | None = None,
+        cache_size: int = 2048,
+        disk_cache: str | Path | None = None,
+        offline: bool = False,
+    ):
+        """disk_cache: JSON file of past answers (USDA data is public domain, so storing it is fine).
+        offline: answer only from the disk cache; never call the API (for demos without network)."""
         self.api_key = api_key
         self.client = client or httpx.Client(timeout=10.0)
-        self._cache: OrderedDict[tuple, list[GenericFood]] = OrderedDict()  # CC0 data: caching is fine
+        self._cache: OrderedDict[tuple, list[GenericFood]] = OrderedDict()
         self._cache_size = cache_size
+        self.disk_cache = Path(disk_cache) if disk_cache else None
+        self.offline = offline
+        self._disk: dict[str, list[dict]] = {}
+        self._lock = threading.Lock()
+        if self.disk_cache and self.disk_cache.exists():
+            self._disk = json.loads(self.disk_cache.read_text(encoding="utf-8"))
+
+    @staticmethod
+    def _disk_key(key: tuple) -> str:
+        return f"{key[0]}|{','.join(key[1])}|{key[2]}"
+
+    def _save_disk(self) -> None:
+        if not self.disk_cache:
+            return
+        self.disk_cache.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.disk_cache.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self._disk, indent=0, sort_keys=True), encoding="utf-8")
+        tmp.replace(self.disk_cache)
 
     def search(self, query: str, data_types: list[str], page_size: int = 10) -> list[GenericFood]:
         key = (normalize(query), tuple(data_types), page_size)
         if key in self._cache:
             self._cache.move_to_end(key)
             return self._cache[key]
+        disk_key = self._disk_key(key)
+        if disk_key in self._disk:
+            foods = [GenericFood.model_validate(f) for f in self._disk[disk_key]]
+            self._cache[key] = foods
+            return foods
+        if self.offline:
+            raise ProviderError(f"{self.name}: offline mode and '{query}' is not in the saved USDA data")
         data = request_json(
             self.client,
             "POST",
@@ -138,6 +175,10 @@ class USDAProvider:
         self._cache[key] = foods
         if len(self._cache) > self._cache_size:
             self._cache.popitem(last=False)
+        if self.disk_cache:
+            with self._lock:
+                self._disk[disk_key] = [f.model_dump(exclude={"score"}) for f in foods]
+                self._save_disk()
         return foods
 
     def best_match(self, query: str, data_types: list[str] | None = None) -> GenericFood | None:

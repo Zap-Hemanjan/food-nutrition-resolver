@@ -9,6 +9,7 @@ Weak generic match is the last resort, returned with low confidence.
 
 from __future__ import annotations
 
+import re
 from datetime import date
 
 from .decomposer import Decomposer, DecomposerError, sanitize
@@ -35,6 +36,39 @@ STALE_YEARS = 2
 CHAIN_SPREAD = 0.20
 GENERIC_SPREAD = 0.25
 UNCERTAINTY_SPREAD = {"low": 0.20, "medium": 0.35, "high": 0.50}
+
+
+_NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "half": 0.5, "a": 1, "an": 1}
+# Units whose standard serving is one of them. Multi-count servings (tacos, wings, pancakes, pieces)
+# are left alone, since "3 tacos" is already the serving.
+_SINGLE_UNITS = "slice|bowl|burger|sandwich|sub|burrito|plate|order|roll|cup|serving|quesadilla|salad|bagel|wrap"
+_QTY_RE = re.compile(
+    rf"^\s*(?P<n>\d+(?:\.\d+)?|{'|'.join(_NUMBER_WORDS)})\s*(?:x\s*)?(?P<unit>(?:{_SINGLE_UNITS})(?:e?s)?)\b(?:\s+of)?\s*",
+    re.IGNORECASE,
+)
+
+
+_MULTI_COUNT = re.compile(r"\b(tacos?|wings?|tenders?|strips?|nuggets?|pancakes?|pieces?|pcs?|rolls? of)\b", re.I)
+_LEADING_NUMBER = re.compile(r"^\s*(?P<n>\d+|two|three|four|five|six)\s+(?P<rest>\S.*)$", re.IGNORECASE)
+
+
+def quantity_from_text(query: str) -> tuple[float | None, str]:
+    """'2 slices of pepperoni pizza' -> (2, 'slices pepperoni pizza'); '2 big macs' -> (2, 'big macs').
+    Returns (None, query) if no quantity is found."""
+    m = _QTY_RE.match(query)
+    if not m:
+        lead = _LEADING_NUMBER.match(query)
+        if not lead or _MULTI_COUNT.search(lead.group("rest")):
+            return None, query
+        raw = lead.group("n").lower()
+        n = float(raw) if raw.isdigit() else float(_NUMBER_WORDS[raw])
+        return (n, lead.group("rest").strip()) if 0 < n <= 20 else (None, query)
+    raw = m.group("n").lower()
+    n = float(raw) if raw[0].isdigit() else float(_NUMBER_WORDS[raw])
+    if not 0 < n <= 20:
+        return None, query
+    rest = query[m.end() :].strip()
+    return n, f"{m.group('unit')} {rest}".strip()
 
 
 class NotResolved(LookupError):
@@ -72,6 +106,17 @@ class Resolver:
 
     def resolve(self, req: ResolveRequest) -> NutritionResult:
         warnings: list[str] = []
+        if req.quantity == 1:
+            qty, cleaned = quantity_from_text(req.query)
+            if qty is not None and qty != 1:
+                warnings.append(f"quantity {qty:g} read from the text")
+                original = req.query
+                req = req.model_copy(update={"quantity": qty, "query": cleaned})
+                result = self._resolve(req, warnings)
+                return result.model_copy(update={"query": original})
+        return self._resolve(req, warnings)
+
+    def _resolve(self, req: ResolveRequest, warnings: list[str]) -> NutritionResult:
 
         # Tier 1: own chain database.
         if self.local_db:
