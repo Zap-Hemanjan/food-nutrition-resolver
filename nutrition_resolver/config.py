@@ -31,11 +31,16 @@ class Settings:
         default_factory=lambda: ["fatsecret", "nutritionix", "spoonacular", "edamam"]
     )
     local_db_path: str = "data/chain_items.db"
-    llm_provider: str = "auto"  # auto | anthropic | bedrock | local | none
+    llm_provider: str = "auto"  # auto | anthropic | bedrock | finetuned | local | none
     llm_model: str = "claude-sonnet-5-5"
     local_model_path: str = "models/decomposer.joblib"
     training_data_dir: str = "data/training"
     anthropic_key_set: bool = False
+    finetuned_backend: str = "transformers"  # transformers | openai
+    finetuned_model: str | None = None  # model dir (transformers) or served model name (openai)
+    finetuned_base_url: str | None = None  # OpenAI-compatible server, e.g. vLLM http://localhost:8001/v1
+    finetuned_api_key: str | None = None
+    retrieval_first_min_similarity: float = 0.6
     aws_region: str = "us-east-1"
     http_timeout: float = 10.0
 
@@ -68,6 +73,11 @@ class Settings:
             local_model_path=_env("LOCAL_MODEL_PATH", "models/decomposer.joblib") or "models/decomposer.joblib",
             training_data_dir=_env("TRAINING_DATA_DIR", "data/training") or "data/training",
             anthropic_key_set=bool(_env("ANTHROPIC_API_KEY")),
+            finetuned_backend=(_env("FINETUNED_BACKEND", "transformers") or "transformers").lower(),
+            finetuned_model=_env("FINETUNED_MODEL"),
+            finetuned_base_url=_env("FINETUNED_BASE_URL"),
+            finetuned_api_key=_env("FINETUNED_API_KEY"),
+            retrieval_first_min_similarity=float(_env("RETRIEVAL_FIRST_MIN_SIMILARITY", "0.6") or 0.6),
             aws_region=_env("AWS_REGION", "us-east-1") or "us-east-1",
             http_timeout=float(_env("HTTP_TIMEOUT", "10") or 10),
         )

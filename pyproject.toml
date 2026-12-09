@@ -23,6 +23,7 @@ dependencies = [
 
 [project.optional-dependencies]
 bedrock = ["boto3>=1.34"]
+finetune = ["torch>=2.2", "transformers>=4.44", "peft>=0.12", "accelerate>=0.33"]
 dev = ["pytest>=8", "ruff>=0.5"]
 
 [tool.setuptools.packages.find]

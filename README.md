@@ -119,6 +119,7 @@ Docker: `docker build -t food-nutrition-resolver . && docker run --env-file .env
 | [Spoonacular](https://spoonacular.com/food-api/docs#Search-Menu-Items) | 115K+ menu items, 800+ chains | Free plan w/ backlink; paid from $29/mo | Points-based quota |
 | [Edamam](https://developer.edamam.com/food-database-api) | 130K restaurant items | $14/mo | No storing results; attribution required; parser gives 5 nutrients |
 | Own local model (built in) | Dish text → ingredients | Free, runs on CPU | Default when no `ANTHROPIC_API_KEY`; see below |
+| Own fine-tuned model | Dish text → ingredients, including new dishes | GPU for training (estimate: 1-2 hrs on one A10G with full FNDDS); self-hosted serving | `LLM_PROVIDER=finetuned`; see below |
 | Claude (Anthropic API or Amazon Bedrock) | Dish/photo → ingredients; handles any dish and photos | Pay per token | `LLM_PROVIDER=anthropic` or `bedrock` |
 
 Prices are as checked in Dec 2026; confirm with each vendor.
@@ -154,8 +155,62 @@ The service trains the model automatically on first start if `models/decomposer.
 
 **Next steps for the model:**
 1. Add FNDDS (above) and user corrections (`source: "user_correction"`) to the training data.
-2. Fine-tune a small open LLM (e.g., a 3–8B Llama or Qwen with LoRA on SageMaker or a rented GPU) on the same JSONL, so it can compose new recipes instead of only reusing known ones. Plug it in behind the same `Decomposer` interface and compare with `scripts/bakeoff.py`.
+2. Fine-tune a small open LLM on the same data so it can compose recipes for new dishes (next section).
 3. Photo model later: food identification (e.g., trained on Food-101) is easy; portion estimation needs your own photos with corrected weights.
+
+## Fine-tuned model (generates recipes for new dishes)
+
+The retrieval model can only reuse recipes it has seen. A small open chat model fine-tuned with LoRA on the same recipes can write a recipe for a dish it has never seen ("lamb vindaloo"), in the same JSON shape, with no per-request API cost.
+
+```mermaid
+flowchart LR
+    R[data/training/*.jsonl] --> P[prepare_sft_data.py<br/>chat format, split by dish]
+    P --> F[training/finetune_lora.py<br/>LoRA on Qwen2.5-1.5B-Instruct]
+    F --> A[adapter + decomposer_meta.json]
+    A --> S1[in-process<br/>FINETUNED_BACKEND=transformers]
+    A --> S2[vLLM / Ollama server<br/>FINETUNED_BACKEND=openai]
+```
+
+**In the service** the fine-tuned model sits behind the retrieval model: a dish that closely matches a known recipe (similarity ≥ 0.6) reuses that exact recipe, and anything else is generated. Output is validated against the same schema as Claude's; malformed output is retried once, then the request falls through to the next tier. The prompt lives in `nutrition_resolver/sft_format.py` and is shared by training and inference, so they cannot drift.
+
+**Train it:**
+
+```bash
+python scripts/prepare_sft_data.py                 # data/sft/{train,val}.jsonl + recipe splits
+
+# On a GPU box (1x A10G 24 GB is enough for 1.5B-3B models)
+pip install -r training/requirements.txt
+python training/finetune_lora.py --base-model Qwen/Qwen2.5-1.5B-Instruct --out models/finetuned-decomposer
+
+# Or as a SageMaker training job (ml.g5.2xlarge; --spot for cheaper)
+aws s3 cp data/sft/ s3://<bucket>/food-nutrition/sft/ --recursive
+python training/sagemaker_launch.py --role <SageMakerExecutionRole ARN> \
+    --train-s3 s3://<bucket>/food-nutrition/sft/ --output-s3 s3://<bucket>/food-nutrition/models/
+```
+
+**Compare it** with the retrieval model on held-out dishes it never saw:
+
+```bash
+python scripts/eval_decomposer.py --finetuned-dir models/finetuned-decomposer
+```
+
+Reports answer rate, ingredient overlap with the true recipe, portion-weight error and latency for `retrieval`, `finetuned` and `cascade`.
+
+**Serve it:**
+
+```bash
+# In-process (simple; slow on CPU for 1.5B)
+LLM_PROVIDER=finetuned FINETUNED_BACKEND=transformers FINETUNED_MODEL=models/finetuned-decomposer uvicorn nutrition_resolver.api:app
+
+# vLLM with the LoRA adapter (recommended)
+vllm serve Qwen/Qwen2.5-1.5B-Instruct --enable-lora --lora-modules dish=models/finetuned-decomposer --port 8001
+LLM_PROVIDER=finetuned FINETUNED_BACKEND=openai FINETUNED_BASE_URL=http://localhost:8001/v1 FINETUNED_MODEL=dish \
+    uvicorn nutrition_resolver.api:app
+```
+
+**Before a GPU:** `training/make_tiny_model.py` builds a ~0.5M-parameter model offline, so the whole pipeline (prepare, fine-tune, load, generate, parse) runs on a laptop in under a minute. It is useless for real answers; it proves the plumbing. CI runs this as the `finetune-smoke` job.
+
+**What to expect:** with only the 40 starter dishes the model will memorize, not generalize. Train on FNDDS (thousands of dishes) plus user corrections before judging quality, and use `eval_decomposer.py` to decide whether it beats retrieval on dishes it has not seen.
 
 ## Building your own chain database
 
@@ -195,9 +250,13 @@ nutrition_resolver/
   resolver.py      the 4-tier cascade, confidence and ranges
   decomposer.py    Claude tool-call decomposition (text or photo), output sanity clamps
   local_model.py   own dish model: TF-IDF recipe retrieval, trains on CPU
+  finetuned.py     fine-tuned model serving (in-process or OpenAI-compatible server) + cascade
+  sft_format.py    prompt/answer format shared by fine-tuning and inference
   matching.py      chain/item fuzzy matching
   providers/       usda, fatsecret, nutritionix, spoonacular, edamam, local_db (SQLite)
-scripts/           load_chain_csv, bakeoff, check_nutritionix_brands, build_training_data, train_decomposer
+scripts/           load_chain_csv, bakeoff, check_nutritionix_brands, build_training_data, train_decomposer,
+                   prepare_sft_data, eval_decomposer
+training/          finetune_lora (LoRA), sagemaker_launch, make_tiny_model (CPU smoke test)
 data/training/     model training data (JSONL)
 tests/             offline tests with mocked provider responses (synthetic numbers)
 ```
