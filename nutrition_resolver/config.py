@@ -31,6 +31,7 @@ class Settings:
         default_factory=lambda: ["fatsecret", "nutritionix", "spoonacular", "edamam"]
     )
     local_db_path: str = "data/chain_items.db"
+    chain_data_dir: str = "data/chains"
     llm_provider: str = "auto"  # auto | anthropic | bedrock | finetuned | local | none
     llm_model: str = "claude-sonnet-5-5"
     local_model_path: str = "models/decomposer.joblib"
@@ -68,6 +69,7 @@ class Settings:
             if order
             else cls().chain_provider_order,
             local_db_path=_env("LOCAL_DB_PATH", "data/chain_items.db") or "data/chain_items.db",
+            chain_data_dir=_env("CHAIN_DATA_DIR", "data/chains") or "data/chains",
             llm_provider=llm_provider,
             llm_model=_env("LLM_MODEL", "claude-sonnet-5-5") or "claude-sonnet-5-5",
             local_model_path=_env("LOCAL_MODEL_PATH", "models/decomposer.joblib") or "models/decomposer.joblib",

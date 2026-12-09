@@ -212,6 +212,27 @@ LLM_PROVIDER=finetuned FINETUNED_BACKEND=openai FINETUNED_BASE_URL=http://localh
 
 **What to expect:** with only the 40 starter dishes the model will memorize, not generalize. Train on FNDDS (thousands of dishes) plus user corrections before judging quality, and use `eval_decomposer.py` to decide whether it beats retrieval on dishes it has not seen.
 
+## Chain restaurant data (in the box)
+
+`data/chains/usda_chain_items.csv` holds **218 items from 17 of the top 53 US chains**, imported from USDA FoodData Central (public domain, lab-analyzed). The service loads it into the chain database automatically on first start.
+
+| Chain | Items | Chain | Items |
+|---|---|---|---|
+| McDonald's | 47 | Denny's | 12 |
+| Burger King | 22 | Taco Bell | 11 |
+| KFC | 22 | Subway | 11 |
+| Pizza Hut | 18 | Applebee's | 11 |
+| Wendy's | 13 | Domino's | 10 |
+| Popeyes | 13 | Cracker Barrel | 10 |
+| Little Caesars | 6 | Olive Garden | 5 |
+| Papa John's | 4 | Chick-fil-A | 3 |
+| Arby's | 1 | | |
+
+- Each row cites its USDA page and publication year. Most chain data is from 2019 (some 2024), so answers say the menu may have changed and confidence drops to 0.7.
+- Not in USDA: Starbucks, Dunkin', Chipotle, Panera, Dairy Queen, Panda Express, CAVA, Sweetgreen, Five Guys and 27 more. Those need the chains' own published nutrition (next step).
+- A chain item matches only when the chain is named ("mcdonalds big mac", or `restaurant="McDonald's"`); plain "big mac" is treated as a generic dish.
+- Refresh or extend: edit `data/target_chains.txt`, then `python scripts/import_usda_chains.py` (about 80 USDA calls for 53 chains, saved and never repeated). To rebuild the database, delete `data/chain_items.db`.
+
 ## Building your own chain database
 
 ```bash

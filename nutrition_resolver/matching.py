@@ -81,7 +81,33 @@ def score_candidate(
             return 0.0
         item_text = strip_restaurant(query, candidate_restaurant)
     name = strip_restaurant(candidate_name, candidate_restaurant)
-    return item_similarity(item_text, name)
+    return max(item_similarity(item_text, name), coverage_score(item_text, name))
+
+
+_UNITS = {"slice", "slices", "piece", "pieces", "inch", "in", "oz", "order", "of", "size", "regular"}
+_DEFAULT_VARIANT = ("classic", "hand tossed", "original", "regular")
+_VARIANT_WORDS = {"thin", "thick", "deep", "pan", "stuffed", "crispy", "crust", "dish", "tossed"}
+
+
+def coverage_score(query_item: str, candidate_name: str) -> float:
+    """Chain item names carry details the user leaves out ('14" Pepperoni Pizza, Classic Hand-Tossed Crust'
+    for 'pepperoni pizza'). Score mostly by how many of the user's words the item covers (typo-tolerant),
+    a little by how few extra words it has, plus a nudge to the regular variant when none was named."""
+    q = [w for w in normalize(query_item).split() if w not in _UNITS and not w.isdigit()]
+    c = [w for w in normalize(candidate_name).split() if not w.isdigit()]
+    if not q or not c:
+        return 0.0
+
+    def found(word: str, pool: list[str]) -> bool:
+        return any(word == x or word.rstrip("s") == x.rstrip("s") or fuzz.ratio(word, x) >= 85 for x in pool)
+
+    coverage = sum(found(w, c) for w in q) / len(q)
+    precision = sum(found(w, q) for w in c) / len(c)
+    score = 85 * coverage + 15 * precision
+    name = normalize(candidate_name)
+    if coverage == 1 and not set(q) & _VARIANT_WORDS and any(v in name for v in _DEFAULT_VARIANT):
+        score += 3
+    return min(score, 100.0)
 
 
 def search_expression(query: str, restaurant: str | None) -> str:

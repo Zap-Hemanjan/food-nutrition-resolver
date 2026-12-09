@@ -76,6 +76,28 @@ class LocalChainDB:
             self._conn.commit()
         return len(values)
 
+    def load_csv(self, path: str | Path) -> int:
+        """Load rows in the data/chain_items_template.csv format (the format every importer writes)."""
+        import csv
+
+        def num(v):
+            try:
+                return float(v) if v not in (None, "") else None
+            except ValueError:
+                return None
+
+        rows = []
+        with open(path, newline="", encoding="utf-8-sig") as fh:
+            for r in csv.DictReader(fh):
+                if not (r.get("restaurant") and r.get("item")):
+                    continue
+                row = {c: (r.get(c) or None) for c in COLUMNS}
+                for f in (*NUTRIENT_FIELDS, "grams"):
+                    row[f] = num(row[f])
+                row["data_year"] = int(float(row["data_year"])) if row["data_year"] else None
+                rows.append(row)
+        return self.upsert_items(rows)
+
     def count(self) -> int:
         with self._lock:
             return self._conn.execute("SELECT COUNT(*) FROM menu_items").fetchone()[0]
