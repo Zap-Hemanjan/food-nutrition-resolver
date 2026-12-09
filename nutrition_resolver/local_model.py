@@ -196,6 +196,8 @@ def weighted_ingredient_overlap(predicted: list[dict], actual: list[dict]) -> fl
 class LocalModelDecomposer:
     """Plugs the retrieval model into the resolver in place of an LLM. Text only (no photos)."""
 
+    cheap = True  # no API cost, so the resolver may use it to cross-check USDA generic answers
+
     def __init__(self, model: RecipeRetrievalModel | str | Path, min_similarity: float = DEFAULT_MIN_SIMILARITY):
         self.model = model if isinstance(model, RecipeRetrievalModel) else RecipeRetrievalModel.load(model)
         self.min_similarity = min_similarity
